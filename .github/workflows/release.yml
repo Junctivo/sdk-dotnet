@@ -1,0 +1,29 @@
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Verify release version
+        run: test "v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Junctivo.Sdk/Junctivo.Sdk.csproj)" = "$GITHUB_REF_NAME"
+      - run: dotnet test -c Release -p:ContinuousIntegrationBuild=true
+      - run: dotnet pack src/Junctivo.Sdk/Junctivo.Sdk.csproj -c Release --no-build -o artifacts -p:ContinuousIntegrationBuild=true
+      - name: Standalone package resolution
+        run: |
+          dotnet new web -n Consumer -o /tmp/junctivo-consumer
+          mkdir /tmp/junctivo-packages
+          cp artifacts/*.nupkg local-packages/*.nupkg /tmp/junctivo-packages/
+          dotnet add /tmp/junctivo-consumer/Consumer.csproj package Junctivo.Sdk --source /tmp/junctivo-packages
+          dotnet build /tmp/junctivo-consumer/Consumer.csproj
+      - run: dotnet nuget push artifacts/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
